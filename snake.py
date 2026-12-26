@@ -6,6 +6,11 @@ CELL_SIZE = 20
 GRID_WIDTH = 30
 GRID_HEIGHT = 20
 SPEED_MS = 120
+HAZARD_SNAKE_LENGTH = 3
+MAX_HAZARD_SNAKES = 3
+MIN_HAZARD_SPAWN_TICKS = 40
+MAX_HAZARD_SPAWN_TICKS = 100
+DIRECTIONS = ((1, 0), (-1, 0), (0, 1), (0, -1))
 
 
 class SnakeGame:
@@ -25,6 +30,17 @@ class SnakeGame:
             self.menu_frame,
             text="Wrap through screen edges",
             variable=self.wrap_edges_var,
+        ).pack(pady=5)
+        self.random_snakes_var = tk.BooleanVar(value=False)
+        tk.Checkbutton(
+            self.menu_frame,
+            text="Random roaming snakes",
+            variable=self.random_snakes_var,
+        ).pack(pady=5)
+        tk.Label(
+            self.menu_frame,
+            text="When enabled, blue snakes end the game if they touch your head.",
+            font=("Arial", 10),
         ).pack(pady=5)
         tk.Button(self.menu_frame, text="Start game", command=self.start_game).pack(pady=10)
 
@@ -48,9 +64,12 @@ class SnakeGame:
 
         self.is_playing = False
         self.game_over = False
+        self.wrap_edges_enabled = False
+        self.random_snakes_enabled = False
 
     def start_game(self):
-        self.wrap_edges = self.wrap_edges_var.get()
+        self.wrap_edges_enabled = self.wrap_edges_var.get()
+        self.random_snakes_enabled = self.random_snakes_var.get()
         self.menu_frame.pack_forget()
         self.game_frame.pack()
         self.is_playing = True
@@ -70,6 +89,12 @@ class SnakeGame:
         self.next_direction = self.direction
         self.score = 0
         self.game_over = False
+        self.hazard_snakes = []
+        self.hazard_spawn_ticks = (
+            random.randint(MIN_HAZARD_SPAWN_TICKS, MAX_HAZARD_SPAWN_TICKS)
+            if self.random_snakes_enabled
+            else None
+        )
         self.score_label.config(text="Score: 0")
         self.place_food()
         self.draw()
@@ -82,13 +107,115 @@ class SnakeGame:
             self.next_direction = (dx, dy)
 
     def place_food(self):
+        occupied_cells = set(self.snake)
+        for hazard_snake in self.hazard_snakes:
+            occupied_cells.update(hazard_snake["body"])
         empty_cells = [
             (x, y)
             for x in range(GRID_WIDTH)
             for y in range(GRID_HEIGHT)
-            if (x, y) not in self.snake
+            if (x, y) not in occupied_cells
         ]
         self.food = random.choice(empty_cells) if empty_cells else None
+
+    def _spawn_hazard_snake(self):
+        occupied_cells = set(self.snake)
+        if self.food is not None:
+            occupied_cells.add(self.food)
+        for hazard_snake in self.hazard_snakes:
+            occupied_cells.update(hazard_snake["body"])
+
+        possible_spawns = []
+        for x in range(GRID_WIDTH):
+            for y in range(GRID_HEIGHT):
+                for direction in DIRECTIONS:
+                    dx, dy = direction
+                    body = [
+                        (x - dx * offset, y - dy * offset)
+                        for offset in range(HAZARD_SNAKE_LENGTH)
+                    ]
+                    if all(
+                        0 <= cell_x < GRID_WIDTH and 0 <= cell_y < GRID_HEIGHT
+                        for cell_x, cell_y in body
+                    ) and not occupied_cells.intersection(body):
+                        possible_spawns.append((body, direction))
+
+        if not possible_spawns:
+            return False
+
+        body, direction = random.choice(possible_spawns)
+        self.hazard_snakes.append({"body": body, "direction": direction})
+        return True
+
+    def _maybe_spawn_hazard_snake(self):
+        if (
+            not self.random_snakes_enabled
+            or len(self.hazard_snakes) >= MAX_HAZARD_SNAKES
+        ):
+            return
+
+        self.hazard_spawn_ticks -= 1
+        if self.hazard_spawn_ticks <= 0:
+            self._spawn_hazard_snake()
+            self.hazard_spawn_ticks = random.randint(
+                MIN_HAZARD_SPAWN_TICKS,
+                MAX_HAZARD_SPAWN_TICKS,
+            )
+
+    def _advance_hazard_snakes(self):
+        for hazard_snake in self.hazard_snakes:
+            body = hazard_snake["body"]
+            other_hazard_cells = {
+                cell
+                for other_snake in self.hazard_snakes
+                if other_snake is not hazard_snake
+                for cell in other_snake["body"]
+            }
+            reverse_direction = tuple(-value for value in hazard_snake["direction"])
+            possible_directions = []
+            for direction in DIRECTIONS:
+                if direction == reverse_direction:
+                    continue
+
+                dx, dy = direction
+                new_head = (body[0][0] + dx, body[0][1] + dy)
+                if self.wrap_edges_enabled:
+                    new_head = (new_head[0] % GRID_WIDTH, new_head[1] % GRID_HEIGHT)
+                if (
+                    (
+                        self.wrap_edges_enabled
+                        or (
+                            0 <= new_head[0] < GRID_WIDTH
+                            and 0 <= new_head[1] < GRID_HEIGHT
+                        )
+                    )
+                    and new_head not in body[:-1]
+                    and new_head not in other_hazard_cells
+                    and new_head != self.food
+                ):
+                    possible_directions.append(direction)
+
+            if not possible_directions:
+                continue
+
+            direction = hazard_snake["direction"]
+            if direction not in possible_directions or random.random() < 0.15:
+                direction = random.choice(possible_directions)
+
+            dx, dy = direction
+            new_head = (body[0][0] + dx, body[0][1] + dy)
+            if self.wrap_edges_enabled:
+                new_head = (new_head[0] % GRID_WIDTH, new_head[1] % GRID_HEIGHT)
+            body.insert(0, new_head)
+            body.pop()
+            hazard_snake["direction"] = direction
+
+    def _collides_with_hazard_snake(self):
+        player_head = self.snake[0]
+        return any(
+            player_head in hazard_snake["body"]
+            for hazard_snake in self.hazard_snakes
+        )
 
     def draw_cell(self, position, color):
         x, y = position
@@ -105,6 +232,9 @@ class SnakeGame:
         self.canvas.delete("all")
         for segment in self.snake:
             self.draw_cell(segment, "#34d399")
+        for hazard_snake in self.hazard_snakes:
+            for segment in hazard_snake["body"]:
+                self.draw_cell(segment, "#60a5fa")
         if self.food is not None:
             self.draw_cell(self.food, "#fb7185")
         if self.game_over:
@@ -124,14 +254,14 @@ class SnakeGame:
         head_x, head_y = self.snake[0]
         dx, dy = self.direction
         new_head = (head_x + dx, head_y + dy)
-        if self.wrap_edges:
+        if self.wrap_edges_enabled:
             new_head = (new_head[0] % GRID_WIDTH, new_head[1] % GRID_HEIGHT)
         growing = new_head == self.food
         body_to_check = self.snake if growing else self.snake[:-1]
 
         if (
             (
-                not self.wrap_edges
+                not self.wrap_edges_enabled
                 and (
                     new_head[0] < 0
                     or new_head[0] >= GRID_WIDTH
@@ -154,6 +284,16 @@ class SnakeGame:
                 self.game_over = True
         else:
             self.snake.pop()
+
+        if self.random_snakes_enabled:
+            if self._collides_with_hazard_snake():
+                self.game_over = True
+            else:
+                self._advance_hazard_snakes()
+                if self._collides_with_hazard_snake():
+                    self.game_over = True
+                else:
+                    self._maybe_spawn_hazard_snake()
 
         self.draw()
         if not self.game_over:
