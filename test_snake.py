@@ -10,11 +10,17 @@ from snake import (
 )
 
 
-def make_game(snake, random_snakes_enabled=False, hazard_snakes=None):
+def make_game(
+    snake,
+    random_snakes_enabled=False,
+    hazard_snakes=None,
+    wrap_edges_enabled=False,
+):
     game = SnakeGame.__new__(SnakeGame)
     game.is_playing = True
     game.game_over = False
     game.random_snakes_enabled = random_snakes_enabled
+    game.wrap_edges_enabled = wrap_edges_enabled
     game.snake = snake
     game.direction = (1, 0)
     game.next_direction = game.direction
@@ -81,6 +87,59 @@ class RandomHazardSnakeTests(unittest.TestCase):
 
         game._advance_hazard_snakes.assert_not_called()
         game._maybe_spawn_hazard_snake.assert_not_called()
+
+
+class WallWraparoundTests(unittest.TestCase):
+    def test_player_wraps_across_each_edge_when_enabled(self):
+        cases = (
+            ((GRID_WIDTH - 1, 5), (1, 0), (0, 5)),
+            ((0, 5), (-1, 0), (GRID_WIDTH - 1, 5)),
+            ((5, GRID_HEIGHT - 1), (0, 1), (5, 0)),
+            ((5, 0), (0, -1), (5, GRID_HEIGHT - 1)),
+        )
+
+        for head, direction, expected_head in cases:
+            with self.subTest(head=head, direction=direction):
+                game = make_game(
+                    [head, (head[0] - direction[0], head[1] - direction[1])],
+                    wrap_edges_enabled=True,
+                )
+                game.direction = direction
+                game.next_direction = direction
+
+                game.tick()
+
+                self.assertEqual(game.snake[0], expected_head)
+                self.assertFalse(game.game_over)
+
+    def test_player_still_hits_wall_when_wraparound_is_disabled(self):
+        game = make_game([(GRID_WIDTH - 1, 5), (GRID_WIDTH - 2, 5)])
+
+        game.tick()
+
+        self.assertTrue(game.game_over)
+        self.assertEqual(game.snake[0], (GRID_WIDTH - 1, 5))
+
+    def test_hazard_snake_wraps_when_option_is_enabled(self):
+        hazard = {
+            "body": [
+                (GRID_WIDTH - 1, 3),
+                (GRID_WIDTH - 2, 3),
+                (GRID_WIDTH - 3, 3),
+            ],
+            "direction": (1, 0),
+        }
+        game = make_game(
+            [(10, 10), (9, 10), (8, 10)],
+            random_snakes_enabled=True,
+            hazard_snakes=[hazard],
+            wrap_edges_enabled=True,
+        )
+
+        with patch("snake.random.random", return_value=1.0):
+            game._advance_hazard_snakes()
+
+        self.assertEqual(hazard["body"][0], (0, 3))
 
 
 if __name__ == "__main__":

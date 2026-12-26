@@ -25,6 +25,12 @@ class SnakeGame:
             text="Snake",
             font=("Arial", 24, "bold"),
         ).pack(pady=(0, 12))
+        self.wrap_edges_var = tk.BooleanVar(value=False)
+        tk.Checkbutton(
+            self.menu_frame,
+            text="Wrap through screen edges",
+            variable=self.wrap_edges_var,
+        ).pack(pady=5)
         self.random_snakes_var = tk.BooleanVar(value=False)
         tk.Checkbutton(
             self.menu_frame,
@@ -58,9 +64,11 @@ class SnakeGame:
 
         self.is_playing = False
         self.game_over = False
+        self.wrap_edges_enabled = False
         self.random_snakes_enabled = False
 
     def start_game(self):
+        self.wrap_edges_enabled = self.wrap_edges_var.get()
         self.random_snakes_enabled = self.random_snakes_var.get()
         self.menu_frame.pack_forget()
         self.game_frame.pack()
@@ -171,9 +179,16 @@ class SnakeGame:
 
                 dx, dy = direction
                 new_head = (body[0][0] + dx, body[0][1] + dy)
+                if self.wrap_edges_enabled:
+                    new_head = (new_head[0] % GRID_WIDTH, new_head[1] % GRID_HEIGHT)
                 if (
-                    0 <= new_head[0] < GRID_WIDTH
-                    and 0 <= new_head[1] < GRID_HEIGHT
+                    (
+                        self.wrap_edges_enabled
+                        or (
+                            0 <= new_head[0] < GRID_WIDTH
+                            and 0 <= new_head[1] < GRID_HEIGHT
+                        )
+                    )
                     and new_head not in body[:-1]
                     and new_head not in other_hazard_cells
                     and new_head != self.food
@@ -188,7 +203,10 @@ class SnakeGame:
                 direction = random.choice(possible_directions)
 
             dx, dy = direction
-            body.insert(0, (body[0][0] + dx, body[0][1] + dy))
+            new_head = (body[0][0] + dx, body[0][1] + dy)
+            if self.wrap_edges_enabled:
+                new_head = (new_head[0] % GRID_WIDTH, new_head[1] % GRID_HEIGHT)
+            body.insert(0, new_head)
             body.pop()
             hazard_snake["direction"] = direction
 
@@ -236,14 +254,21 @@ class SnakeGame:
         head_x, head_y = self.snake[0]
         dx, dy = self.direction
         new_head = (head_x + dx, head_y + dy)
+        if self.wrap_edges_enabled:
+            new_head = (new_head[0] % GRID_WIDTH, new_head[1] % GRID_HEIGHT)
         growing = new_head == self.food
         body_to_check = self.snake if growing else self.snake[:-1]
 
         if (
-            new_head[0] < 0
-            or new_head[0] >= GRID_WIDTH
-            or new_head[1] < 0
-            or new_head[1] >= GRID_HEIGHT
+            (
+                not self.wrap_edges_enabled
+                and (
+                    new_head[0] < 0
+                    or new_head[0] >= GRID_WIDTH
+                    or new_head[1] < 0
+                    or new_head[1] >= GRID_HEIGHT
+                )
+            )
             or new_head in body_to_check
         ):
             self.game_over = True
