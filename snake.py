@@ -12,24 +12,55 @@ class SnakeGame:
     def __init__(self, root):
         self.root = root
         self.root.title("Snake")
+
+        self.menu_frame = tk.Frame(root, padx=24, pady=24)
+        self.menu_frame.pack()
+        tk.Label(
+            self.menu_frame,
+            text="Snake",
+            font=("Arial", 24, "bold"),
+        ).pack(pady=(0, 12))
+        self.wrap_edges_var = tk.BooleanVar(value=False)
+        tk.Checkbutton(
+            self.menu_frame,
+            text="Wrap through screen edges",
+            variable=self.wrap_edges_var,
+        ).pack(pady=5)
+        tk.Button(self.menu_frame, text="Start game", command=self.start_game).pack(pady=10)
+
+        self.game_frame = tk.Frame(root)
         self.canvas = tk.Canvas(
-            root,
+            self.game_frame,
             width=GRID_WIDTH * CELL_SIZE,
             height=GRID_HEIGHT * CELL_SIZE,
             bg="#111827",
             highlightthickness=0,
         )
         self.canvas.pack()
-        self.score_label = tk.Label(root, text="Score: 0", font=("Arial", 14))
+        self.score_label = tk.Label(self.game_frame, text="Score: 0", font=("Arial", 14))
         self.score_label.pack(pady=5)
 
         self.root.bind("<Up>", lambda event: self.change_direction(0, -1))
         self.root.bind("<Down>", lambda event: self.change_direction(0, 1))
         self.root.bind("<Left>", lambda event: self.change_direction(-1, 0))
         self.root.bind("<Right>", lambda event: self.change_direction(1, 0))
-        self.root.bind("<Return>", self.restart)
+        self.root.bind("<Return>", self.handle_enter)
 
+        self.is_playing = False
+        self.game_over = False
+
+    def start_game(self):
+        self.wrap_edges = self.wrap_edges_var.get()
+        self.menu_frame.pack_forget()
+        self.game_frame.pack()
+        self.is_playing = True
         self.restart()
+
+    def handle_enter(self, event=None):
+        if not self.is_playing:
+            self.start_game()
+        elif self.game_over:
+            self.restart()
 
     def restart(self, event=None):
         self.snake = [(GRID_WIDTH // 2, GRID_HEIGHT // 2),
@@ -45,7 +76,9 @@ class SnakeGame:
         self.tick()
 
     def change_direction(self, dx, dy):
-        if (dx, dy) != (-self.direction[0], -self.direction[1]):
+        if self.is_playing and not self.game_over and (
+            (dx, dy) != (-self.direction[0], -self.direction[1])
+        ):
             self.next_direction = (dx, dy)
 
     def place_food(self):
@@ -91,14 +124,21 @@ class SnakeGame:
         head_x, head_y = self.snake[0]
         dx, dy = self.direction
         new_head = (head_x + dx, head_y + dy)
+        if self.wrap_edges:
+            new_head = (new_head[0] % GRID_WIDTH, new_head[1] % GRID_HEIGHT)
         growing = new_head == self.food
         body_to_check = self.snake if growing else self.snake[:-1]
 
         if (
-            new_head[0] < 0
-            or new_head[0] >= GRID_WIDTH
-            or new_head[1] < 0
-            or new_head[1] >= GRID_HEIGHT
+            (
+                not self.wrap_edges
+                and (
+                    new_head[0] < 0
+                    or new_head[0] >= GRID_WIDTH
+                    or new_head[1] < 0
+                    or new_head[1] >= GRID_HEIGHT
+                )
+            )
             or new_head in body_to_check
         ):
             self.game_over = True
