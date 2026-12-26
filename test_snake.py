@@ -78,6 +78,26 @@ class RandomHazardSnakeTests(unittest.TestCase):
         self.assertTrue(game.game_over)
         game.root.after.assert_not_called()
 
+    def test_any_hazard_segment_touching_player_head_counts_as_collision(self):
+        hazard = {"body": [(10, 9), (10, 10), (10, 11)], "direction": (0, -1)}
+        game = make_game(
+            [(10, 10), (9, 10), (8, 10)],
+            random_snakes_enabled=True,
+            hazard_snakes=[hazard],
+        )
+
+        self.assertTrue(game._collides_with_hazard_snake())
+
+    def test_hazard_touching_player_body_away_from_head_is_not_a_collision(self):
+        hazard = {"body": [(9, 9), (9, 10), (9, 11)], "direction": (0, -1)}
+        game = make_game(
+            [(10, 10), (9, 10), (8, 10)],
+            random_snakes_enabled=True,
+            hazard_snakes=[hazard],
+        )
+
+        self.assertFalse(game._collides_with_hazard_snake())
+
     def test_hazard_snakes_are_ignored_when_option_is_disabled(self):
         game = make_game([(10, 10), (9, 10), (8, 10)])
         game._advance_hazard_snakes = Mock()

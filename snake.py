@@ -39,7 +39,7 @@ class SnakeGame:
         ).pack(pady=5)
         tk.Label(
             self.menu_frame,
-            text="When enabled, avoid the blue snakes; contact ends the game.",
+            text="When enabled, blue snakes end the game if they touch your head.",
             font=("Arial", 10),
         ).pack(pady=5)
         tk.Button(self.menu_frame, text="Start game", command=self.start_game).pack(pady=10)
@@ -211,9 +211,9 @@ class SnakeGame:
             hazard_snake["direction"] = direction
 
     def _collides_with_hazard_snake(self):
-        player_cells = set(self.snake)
+        player_head = self.snake[0]
         return any(
-            player_cells.intersection(hazard_snake["body"])
+            player_head in hazard_snake["body"]
             for hazard_snake in self.hazard_snakes
         )
 
