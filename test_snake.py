@@ -4,6 +4,7 @@ from unittest.mock import Mock, patch
 from snake import (
     GRID_HEIGHT,
     GRID_WIDTH,
+    MAX_HAZARD_SNAKES,
     MAX_HAZARD_SPAWN_TICKS,
     MIN_HAZARD_SPAWN_TICKS,
     SnakeGame,
@@ -15,12 +16,14 @@ def make_game(
     random_snakes_enabled=False,
     hazard_snakes=None,
     wrap_edges_enabled=False,
+    max_hazard_snakes=MAX_HAZARD_SNAKES,
 ):
     game = SnakeGame.__new__(SnakeGame)
     game.is_playing = True
     game.game_over = False
     game.random_snakes_enabled = random_snakes_enabled
     game.wrap_edges_enabled = wrap_edges_enabled
+    game.max_hazard_snakes = max_hazard_snakes
     game.snake = snake
     game.direction = (1, 0)
     game.next_direction = game.direction
@@ -51,6 +54,24 @@ class RandomHazardSnakeTests(unittest.TestCase):
             MIN_HAZARD_SPAWN_TICKS,
         )
 
+    def test_hazard_spawning_stops_at_configured_maximum(self):
+        hazards = [
+            {"body": [(3, 3), (2, 3), (1, 3)], "direction": (1, 0)},
+            {"body": [(6, 6), (5, 6), (4, 6)], "direction": (1, 0)},
+        ]
+        game = make_game(
+            [(10, 10), (9, 10), (8, 10)],
+            random_snakes_enabled=True,
+            hazard_snakes=hazards,
+            max_hazard_snakes=2,
+        )
+        game.hazard_spawn_ticks = 1
+
+        game._maybe_spawn_hazard_snake()
+
+        self.assertEqual(len(game.hazard_snakes), 2)
+        self.assertEqual(game.hazard_spawn_ticks, 1)
+
     def test_hazard_snake_moves_independently(self):
         hazard = {"body": [(3, 3), (2, 3), (1, 3)], "direction": (1, 0)}
         game = make_game(
@@ -63,6 +84,20 @@ class RandomHazardSnakeTests(unittest.TestCase):
             game._advance_hazard_snakes()
 
         self.assertEqual(hazard["body"], [(4, 3), (3, 3), (2, 3)])
+
+    def test_hazard_snake_dies_when_it_moves_into_player_body(self):
+        hazard = {"body": [(8, 10), (7, 10), (6, 10)], "direction": (1, 0)}
+        game = make_game(
+            [(10, 10), (9, 10), (8, 10)],
+            random_snakes_enabled=True,
+            hazard_snakes=[hazard],
+        )
+
+        with patch("snake.random.random", return_value=1.0):
+            game.tick()
+
+        self.assertEqual(game.hazard_snakes, [])
+        self.assertFalse(game.game_over)
 
     def test_collision_with_hazard_snake_ends_game(self):
         hazard = {"body": [(12, 10), (13, 10), (14, 10)], "direction": (-1, 0)}
@@ -107,6 +142,35 @@ class RandomHazardSnakeTests(unittest.TestCase):
 
         game._advance_hazard_snakes.assert_not_called()
         game._maybe_spawn_hazard_snake.assert_not_called()
+
+
+class SnakeDrawingTests(unittest.TestCase):
+    def test_player_and_hazard_snakes_draw_directional_eyes(self):
+        hazard = {"body": [(3, 3), (2, 3), (1, 3)], "direction": (0, 1)}
+        game = make_game(
+            [(10, 10), (9, 10), (8, 10)],
+            hazard_snakes=[hazard],
+        )
+        del game.draw
+        game.canvas = Mock()
+
+        game.draw()
+
+        self.assertEqual(game.canvas.create_oval.call_count, 8)
+        eye_calls = game.canvas.create_oval.call_args_list
+        white_eyes = [call.args for call in eye_calls if call.kwargs["fill"] == "#f9fafb"]
+        dark_pupils = [call for call in eye_calls if call.kwargs["fill"] == "#111827"]
+        self.assertEqual(len(white_eyes), 4)
+        self.assertEqual(len(dark_pupils), 4)
+        self.assertEqual(
+            white_eyes,
+            [
+                (212.5, 203.5, 217.5, 208.5),
+                (212.5, 211.5, 217.5, 216.5),
+                (71.5, 72.5, 76.5, 77.5),
+                (63.5, 72.5, 68.5, 77.5),
+            ],
+        )
 
 
 class WallWraparoundTests(unittest.TestCase):
