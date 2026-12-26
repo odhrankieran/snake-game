@@ -7,7 +7,7 @@ GRID_WIDTH = 30
 GRID_HEIGHT = 20
 SPEED_MS = 120
 HAZARD_SNAKE_LENGTH = 3
-MAX_HAZARD_SNAKES = 3
+MAX_HAZARD_SNAKES = 10
 MIN_HAZARD_SPAWN_TICKS = 40
 MAX_HAZARD_SPAWN_TICKS = 100
 DIRECTIONS = ((1, 0), (-1, 0), (0, 1), (0, -1))
@@ -37,6 +37,21 @@ class SnakeGame:
             text="Random roaming snakes",
             variable=self.random_snakes_var,
         ).pack(pady=5)
+        hazard_limit_frame = tk.Frame(self.menu_frame)
+        hazard_limit_frame.pack(pady=5)
+        tk.Label(hazard_limit_frame, text="Maximum hazard snakes:").pack(
+            side=tk.LEFT,
+            padx=(0, 8),
+        )
+        self.max_hazard_snakes_var = tk.IntVar(value=MAX_HAZARD_SNAKES)
+        tk.Spinbox(
+            hazard_limit_frame,
+            from_=1,
+            to=MAX_HAZARD_SNAKES,
+            width=3,
+            textvariable=self.max_hazard_snakes_var,
+            state="readonly",
+        ).pack(side=tk.LEFT)
         tk.Label(
             self.menu_frame,
             text="When enabled, blue snakes end the game if they touch your head.",
@@ -70,6 +85,7 @@ class SnakeGame:
     def start_game(self):
         self.wrap_edges_enabled = self.wrap_edges_var.get()
         self.random_snakes_enabled = self.random_snakes_var.get()
+        self.max_hazard_snakes = self.max_hazard_snakes_var.get()
         self.menu_frame.pack_forget()
         self.game_frame.pack()
         self.is_playing = True
@@ -150,7 +166,7 @@ class SnakeGame:
     def _maybe_spawn_hazard_snake(self):
         if (
             not self.random_snakes_enabled
-            or len(self.hazard_snakes) >= MAX_HAZARD_SNAKES
+            or len(self.hazard_snakes) >= self.max_hazard_snakes
         ):
             return
 
@@ -163,7 +179,7 @@ class SnakeGame:
             )
 
     def _advance_hazard_snakes(self):
-        for hazard_snake in self.hazard_snakes:
+        for hazard_snake in self.hazard_snakes[:]:
             body = hazard_snake["body"]
             other_hazard_cells = {
                 cell
@@ -206,6 +222,9 @@ class SnakeGame:
             new_head = (body[0][0] + dx, body[0][1] + dy)
             if self.wrap_edges_enabled:
                 new_head = (new_head[0] % GRID_WIDTH, new_head[1] % GRID_HEIGHT)
+            if new_head in self.snake[1:]:
+                self.hazard_snakes.remove(hazard_snake)
+                continue
             body.insert(0, new_head)
             body.pop()
             hazard_snake["direction"] = direction
@@ -228,6 +247,37 @@ class SnakeGame:
             outline="#111827",
         )
 
+    def draw_eyes(self, position, direction):
+        x, y = position
+        dx, dy = direction
+        center_x = x * CELL_SIZE + CELL_SIZE / 2
+        center_y = y * CELL_SIZE + CELL_SIZE / 2
+        perpendicular = (-dy, dx)
+
+        for side in (-1, 1):
+            eye_x = center_x + dx * 5 + perpendicular[0] * side * 4
+            eye_y = center_y + dy * 5 + perpendicular[1] * side * 4
+            eye_radius = 2.5
+            self.canvas.create_oval(
+                eye_x - eye_radius,
+                eye_y - eye_radius,
+                eye_x + eye_radius,
+                eye_y + eye_radius,
+                fill="#f9fafb",
+                outline="#f9fafb",
+            )
+            pupil_x = eye_x + dx
+            pupil_y = eye_y + dy
+            pupil_radius = 1
+            self.canvas.create_oval(
+                pupil_x - pupil_radius,
+                pupil_y - pupil_radius,
+                pupil_x + pupil_radius,
+                pupil_y + pupil_radius,
+                fill="#111827",
+                outline="#111827",
+            )
+
     def draw(self):
         self.canvas.delete("all")
         for segment in self.snake:
@@ -235,6 +285,9 @@ class SnakeGame:
         for hazard_snake in self.hazard_snakes:
             for segment in hazard_snake["body"]:
                 self.draw_cell(segment, "#60a5fa")
+        self.draw_eyes(self.snake[0], self.direction)
+        for hazard_snake in self.hazard_snakes:
+            self.draw_eyes(hazard_snake["body"][0], hazard_snake["direction"])
         if self.food is not None:
             self.draw_cell(self.food, "#fb7185")
         if self.game_over:
